@@ -77,18 +77,17 @@ class MMAgent(Agent):
         return v if board.turn == chess.WHITE else -v
     
     def negamax(self, board: Board, depth: int, alpha: float, beta: float, start_time: float, ply: int = 0, constraints: dict[str, int] = {}) -> float:
-        if board.is_game_over():
-            return self.evaluate(board, ply)
-        # if board.is_game_over():          # stalemate, repetition, 50-move, insufficient material
-        #     return 0
-        if board.is_repetition(2):
+        if board.is_checkmate():
+            return -100000 + ply
+        if board.is_game_over():          # stalemate, repetition, 50-move, insufficient material
             return 0
+        if board.is_repetition(2) or board.halfmove_clock >= 100 or board.is_insufficient_material():
+            return 0  #probably redundant but game_over triggers after 5 repetitions
         if depth == 0:
             return self.quiescence(board, alpha, beta, ply)
         # if time.time() - start_time > self.time_limit_move:
         #     raise TimeoutError
 
-        
         key = board._transposition_key()
         alpha_orig = alpha
         tt_move = None
@@ -136,7 +135,7 @@ class MMAgent(Agent):
         return best
 
     def quiescence(self, board: Board, alpha: float, beta: float, ply: int, qdepth: int = 8) -> float:
-        if board.is_check() and board.is_checkmate():
+        if board.is_checkmate():
             return -100000 + ply
         stand_pat = self.evaluate(board,ply)
         if qdepth == 0 or stand_pat >= beta:
@@ -170,73 +169,6 @@ class MMAgent(Agent):
         moves = [m for m in board.legal_moves if board.is_capture(m) or m.promotion]
         moves.sort(key=score, reverse=True)
         return moves
-    
-    def minimax(self, board: Board, depth: int, maximizing: bool , flip_value: int, alpha: float, beta: float, start_time: float, constraints: dict[str, int] = {}):
-        if depth == 0 or board.is_game_over():
-             return flip_value * self.utility.board_value(board)
-
-        # if time.time() - start_time > self.time_limit_move:
-        #     raise TimeoutError
-
-        if maximizing:
-
-            max_eval = float("-inf")
-
-            for move in board.legal_moves:
-
-                board.push(move)
-
-                evaluation = self.minimax(
-                    board,
-                    depth - 1,
-                    False,
-                    flip_value,
-                    alpha,
-                    beta,
-                    start_time
-                )
-
-                board.pop()
-
-                max_eval = max(max_eval, evaluation)
-
-                # Alpha-beta pruning
-                alpha = max(alpha, evaluation)
-
-                if beta <= alpha:
-                    break
-
-            return max_eval
-
-        else:
-
-            min_eval = float("inf")
-
-            for move in board.legal_moves:
-
-                board.push(move)
-
-                evaluation = self.minimax(
-                    board,
-                    depth - 1,
-                    True,
-                    flip_value,
-                    alpha,
-                    beta,
-                    start_time
-                )
-
-                board.pop()
-
-                min_eval = min(min_eval, evaluation)
-
-                beta = min(beta, evaluation)
-
-                # Alpha-beta pruning
-                if beta <= alpha:
-                    break
-
-            return min_eval
 
     def order_moves(self, board: Board,depth: int, tt_move=None) -> list[Move]:
         def score(move: Move) -> int:
