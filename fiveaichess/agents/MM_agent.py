@@ -76,7 +76,7 @@ class MMAgent(Agent):
 
         for depth in range(1, self.max_depth + 1):
             try:
-                move, score = self.search_root(board, depth)
+                move, score = self.search_root(board, depth, best_move)
             except SearchTimeout:
                 if self.iter_best is not None:
                     best_move = self.iter_best[0]
@@ -87,16 +87,11 @@ class MMAgent(Agent):
 
         return best_move
 
-    def search_root(self, board: Board, depth: int):
+    def search_root(self, board: Board, depth: int, prev_best: Move):
         alpha, beta = float("-inf"), float("inf")
         self.iter_best = None
 
-        entry = self.tt.get(board._transposition_key())
-        tt_move = entry[3] if entry else None
-
-        best_move = None
-
-        moves = self.order_moves(board, list(board.legal_moves), depth, tt_move)
+        moves = self.order_moves(board, list(board.legal_moves), depth, prev_best)
 
         for i, move in enumerate(moves):
             board.push(move)
@@ -114,7 +109,7 @@ class MMAgent(Agent):
                 alpha = value
 
         best_move, best_score = self.iter_best
-        self.tt[board._transposition_key()] = (depth, alpha, self.EXACT, best_move)
+        self.tt_store(board._transposition_key(), depth, best_score, self.EXACT, best_move, 0)
         return best_move, best_score
 
     def evaluate(self, board: Board, ply: int) -> float:
@@ -179,7 +174,7 @@ class MMAgent(Agent):
         best = float("-inf")
         best_move = None
 
-        for i, move in enumerate(self.order_moves(board, moves, tt_move)):
+        for i, move in enumerate(self.order_moves(board, moves, depth, tt_move)):
             board.push(move)
             if i == 0:
                 # full window
@@ -226,7 +221,7 @@ class MMAgent(Agent):
             moves += [m for m in board.generate_legal_moves(chess.BB_ALL, chess.BB_RANK_1 | chess.BB_RANK_8)
                     if m.promotion and not board.is_capture(m)]
 
-        for move in self.order_moves(board, moves):
+        for move in self.order_moves(board, moves, qdepth):
             board.push(move)
             value = -self.quiescence(board, -beta, -alpha, ply + 1, qdepth - 1)
             board.pop()

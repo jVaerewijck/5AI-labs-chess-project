@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\jarne\Documents\Artificiële Intelligentie\AI_labs\5AI-labs-chess-project\fiveaichess\engines\MM_engine.py", line 14, in <module>
+    engine.run()
+  File "C:\Users\jarne\Documents\Artificiële Intelligentie\AI_labs\5AI-labs-chess-project\fiveaichess\engines\uci_engine.py", line 19, in run
+    input_val = input().split(' ')
+                ^^^^^^^
+KeyboardInterrupt
+^C
