@@ -125,8 +125,13 @@ class MMAgent(Agent):
         self.nodes += 1
         if self.nodes & 1023 == 0 and time.time() > self.deadline:
             raise SearchTimeout
+
+    @staticmethod
+    def has_non_pawn_material(board: Board) -> bool:
+        """True if the side to move has at least one knight, bishop, rook or queen."""
+        return bool(board.occupied_co[board.turn] & ~(board.pawns | board.kings))
     
-    def negamax(self, board: Board, depth: int, alpha: float, beta: float, ply: int = 0, constraints: dict[str, int] = {}) -> float:
+    def negamax(self, board: Board, depth: int, alpha: float, beta: float, ply: int = 0, allow_null: bool = True, constraints: dict[str, int] = {}) -> float:
         self.check_time()
         if board.is_repetition(2) or board.halfmove_clock >= 100 or board.is_insufficient_material():
             return 0  #probably redundant but game_over triggers after 5 repetitions
@@ -154,6 +159,22 @@ class MMAgent(Agent):
                     beta = min(beta, e_score)
                 if alpha >= beta:
                     return e_score
+
+        if (allow_null
+                and depth >= 3
+                and beta - alpha == 1                      # non-PV (null-window) nodes only
+                and abs(beta) < self.MATE_BOUND                 # don't trust it near mate scores
+                and not board.is_check()
+                and self.has_non_pawn_material(board)      # avoid zugzwang positions
+                and self.evaluate(board, ply) >= beta):    # only try when we already look good
+            R = 3 if depth >= 6 else 2
+            board.push(Move.null())
+            value = -self.negamax(board, depth - 1 - R, -beta, -beta + 1, ply + 1, False)
+            board.pop()
+            if value >= beta:
+                # Never return an unproven mate score from a null search.
+                return beta if value >= MATE_BOUND else value
+        
 
         best = float("-inf")
         best_move = None
