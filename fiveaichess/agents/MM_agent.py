@@ -173,7 +173,7 @@ class MMAgent(Agent):
             board.pop()
             if value >= beta:
                 # Never return an unproven mate score from a null search.
-                return beta if value >= MATE_BOUND else value
+                return beta if value >= self.MATE_BOUND else value
         
 
         best = float("-inf")
