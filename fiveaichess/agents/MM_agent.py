@@ -1,6 +1,6 @@
 import time
 import random
-
+import math
 import chess
 
 from chess import Board, Move
@@ -21,6 +21,8 @@ class MMAgent(Agent):
         # initialize your agent with additional parameters if needed
         self.PIECE_VALUES = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330,
                         chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 0}
+        self.CAPTURE_VALUES = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330,
+                     chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 2000}
         self.depth = depth
         self.max_depth = depth
 
@@ -36,6 +38,11 @@ class MMAgent(Agent):
 
         self.MATE = 100000
         self.MATE_BOUND = self.MATE - 1000 
+
+        self.LMR = [[0] * 64 for _ in range(64)]
+        for d in range(1, 64):
+            for m in range(1, 64):
+                self.LMR[d][m] = int(0.75 + math.log(d) * math.log(m) / 2.25)
 
     def to_tt(self,score: int, ply: int) -> int:
         if score >= self.MATE_BOUND:
@@ -126,7 +133,7 @@ class MMAgent(Agent):
         """True if the side to move has at least one knight, bishop, rook or queen."""
         return bool(board.occupied_co[board.turn] & ~(board.pawns | board.kings))
     
-    def negamax(self, board: Board, depth: int, alpha: float, beta: float, ply: int = 0, allow_null: bool = True, constraints: dict[str, int] = {}) -> float:
+    def negamax(self, board: Board, depth: int, alpha: float, beta: float, ply: int = 0, allow_null: bool = True) -> float:
         self.check_time()
         if board.is_repetition(2) or board.halfmove_clock >= 100 or board.is_insufficient_material():
             return 0  #probably redundant but game_over triggers after 5 repetitions
@@ -138,7 +145,7 @@ class MMAgent(Agent):
             return -self.MATE + ply if board.is_check() else 0
 
         key = board._transposition_key()
-        alpha_orig = alpha
+        alpha_orig, beta_orig = alpha, beta
         tt_move = None
 
         entry = self.tt_probe(key)
@@ -146,6 +153,7 @@ class MMAgent(Agent):
             _, e_depth, e_score, e_flag, e_move, _ = entry
             tt_move = e_move
             if e_depth >= depth:
+                e_score = self.from_tt(e_score, ply)
                 if e_flag == self.EXACT:
                     return e_score
                 elif e_flag == self.LOWER:
@@ -155,11 +163,12 @@ class MMAgent(Agent):
                 if alpha >= beta:
                     return e_score
 
+        in_check = board.is_check()
         if (allow_null
                 and depth >= 3
                 and beta - alpha == 1                      # non-PV (null-window) nodes only
                 and abs(beta) < self.MATE_BOUND                 # don't trust it near mate scores
-                and not board.is_check()
+                and not in_check
                 and self.has_non_pawn_material(board)      # avoid zugzwang positions
                 and self.evaluate(board, ply) >= beta):    # only try when we already look good
             R = 3 if depth >= 6 else 2
@@ -175,13 +184,26 @@ class MMAgent(Agent):
         best_move = None
 
         for i, move in enumerate(self.order_moves(board, moves, depth, tt_move)):
+            is_quiet = not (move.promotion or board.is_capture(move))
             board.push(move)
             if i == 0:
                 # full window
                 value = -self.negamax(board, depth - 1, -beta, -alpha, ply + 1)
             else:
+                reduction = 0
+                if (depth >= 3 and i >= 3 and is_quiet
+                        and not in_check
+                        and not board.is_check()):          # after push: move gives check
+                    reduction = self.LMR[min(depth, 63)][min(i, 63)]
+                    if beta - alpha > 1:                    # PV node: reduce less
+                        reduction -= 1
+                    reduction = max(0, min(reduction, depth - 2))
+                # reduced null window
+                value = -self.negamax(board, depth - 1 - reduction, -alpha - 1, -alpha, ply + 1)
                 # null window
-                value = -self.negamax(board, depth - 1, -alpha - 1, -alpha, ply + 1)
+                if reduction and value > alpha:
+                    value = -self.negamax(board, depth - 1, -alpha - 1, -alpha, ply + 1)
+                
                 if alpha < value < beta:
                     value = -self.negamax(board, depth - 1, -beta, -alpha, ply + 1)
             board.pop()
@@ -195,7 +217,7 @@ class MMAgent(Agent):
 
         if best <= alpha_orig:
             flag = self.UPPER
-        elif best >= beta:
+        elif best >= beta_orig:
             flag = self.LOWER
         else:
             flag = self.EXACT
@@ -212,7 +234,7 @@ class MMAgent(Agent):
             best = float("-inf")
         else: 
             stand_pat = self.evaluate(board,ply)
-            if qdepth == 0 or stand_pat >= beta:
+            if qdepth <= 0 or stand_pat >= beta:
                 return stand_pat
             alpha = max(alpha, stand_pat)
             best = stand_pat
@@ -235,6 +257,7 @@ class MMAgent(Agent):
 
     def order_moves(self, board: Board, moves: list, depth: int, tt_move=None) -> list[Move]:
         values = self.PIECE_VALUES
+        capture_values = self.CAPTURE_VALUES
 
         if depth <= 1:
             # cheap: TT move, then captures/promotions, then quiet moves in generated order
@@ -257,13 +280,13 @@ class MMAgent(Agent):
                 victim = chess.PAWN if board.is_en_passant(move) else board.piece_type_at(move.to_square)
                 attacker = board.piece_type_at(move.from_square)
                 # big victim, small attacker => high score; +10000 keeps captures above quiet moves
-                s += 10000 + 10 * values[victim] - values[attacker]
+                s += 10000 + 10 * capture_values[victim] - capture_values[attacker]
 
             if move.promotion:
                 s += 9000 + values[move.promotion]
 
-            if board.gives_check(move) and depth <=5:
-                s += 500
+            # if board.gives_check(move) and depth <=5:
+            #     s += 500
 
             return s
 
